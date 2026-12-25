@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { convertCrdToChordPro, isSupportedFileName, titleFromFileName } from '../importFormats';
+import {
+  convertCrdToChordPro,
+  detectAndConvertPastedSong,
+  isSupportedFileName,
+  titleFromFileName,
+} from '../importFormats';
 import { parseChordPro } from '../chordPro';
 
 const chordsOf = (content: string): (string | undefined)[] =>
@@ -69,5 +74,95 @@ describe('reading a legacy ChordPro file', () => {
 
     expect(chordPro).toContain('Amazing grace how sweet');
     expect(chordsOf(chordPro)).toEqual([undefined]);
+  });
+
+  it('converts bracketed section markers and header metadata', () => {
+    const content = [
+      'House of the Rising Sun - Traditional',
+      'Key: Am',
+      'Capo 2',
+      '',
+      '[Verse 1]',
+      'Am      C        D        F',
+      'There is a house in New Orleans',
+    ].join('\n');
+
+    const chordPro = convertCrdToChordPro(content);
+
+    expect(chordPro).toContain('{title: House of the Rising Sun}');
+    expect(chordPro).toContain('{artist: Traditional}');
+    expect(chordPro).toContain('{key: Am}');
+    expect(chordPro).toContain('{capo: 2}');
+    expect(chordPro).toContain('{start_of_verse1}');
+    expect(chordPro).toContain('[Am]There');
+    expect(chordPro).toContain('[C]a');
+  });
+
+  it('brackets standalone chord progression lines', () => {
+    const content = ['{title: Test}', '[Intro]', 'G  D  Em  C', '', '[Verse]', 'G', 'Hello'].join(
+      '\n'
+    );
+
+    const chordPro = convertCrdToChordPro(content);
+
+    expect(chordPro).toContain('[G] [D] [Em] [C]');
+    expect(chordPro).toContain('[G]Hello');
+  });
+});
+
+describe('smart paste detection', () => {
+  it('leaves ChordPro untouched', () => {
+    const raw = '{title: Grace}\n[G]Amazing [C]grace';
+    const result = detectAndConvertPastedSong(raw);
+
+    expect(result.detectedFormat).toBe('chordpro');
+    expect(result.content).toBe(raw);
+  });
+
+  it('detects and converts chords-over-lyrics charts', () => {
+    const raw = [
+      'Amazing Grace - Traditional',
+      'Key: G',
+      '',
+      '[Verse 1]',
+      'G             C       G',
+      'Amazing grace how sweet the sound',
+    ].join('\n');
+
+    const result = detectAndConvertPastedSong(raw);
+
+    expect(result.detectedFormat).toBe('chords-over-lyrics');
+    expect(result.content).toContain('{title: Amazing Grace}');
+    expect(result.content).toContain('{artist: Traditional}');
+    expect(result.content).toContain('{key: G}');
+    expect(result.content).toContain('[G]Amazing');
+    expect(result.content).toContain('[C]how');
+  });
+
+  it('detects and converts pasted OnSong charts', () => {
+    const raw = [
+      'Title: Grace',
+      'Artist: Traditional',
+      'Key: G',
+      '',
+      'Verse 1',
+      '[G]Amazing [C]grace',
+    ].join('\n');
+
+    const result = detectAndConvertPastedSong(raw);
+
+    expect(result.detectedFormat).toBe('onsong');
+    expect(result.content).toContain('{title: Grace}');
+    expect(result.content).toContain('{artist: Traditional}');
+    expect(result.content).toContain('{key: G}');
+    expect(result.content).toContain('{start_of_verse1}');
+  });
+
+  it('keeps plain lyrics without chords as plaintext', () => {
+    const raw = 'Just some plain words\nWithout any chords at all';
+    const result = detectAndConvertPastedSong(raw);
+
+    expect(result.detectedFormat).toBe('plaintext');
+    expect(result.content).toBe(raw);
   });
 });

@@ -50,12 +50,26 @@ const CRD_SECTIONS: Record<string, string> = {
 };
 
 const crdSectionOf = (name: string): string | undefined => {
-  const match = name.match(
+  const cleaned = name
+    .trim()
+    .replace(/^\[|\]$/g, '')
+    .replace(/:\s*$/, '')
+    .trim();
+  const match = cleaned.match(
     /^(verse|chorus|bridge|intro|outro|interlude|tag|pre-?chorus)\s*(\d*)$/i
   );
   if (!match) return undefined;
   const type = CRD_SECTIONS[match[1].toLowerCase()] ?? 'verse';
   return match[2] ? `${type}${match[2]}` : type;
+};
+
+/** Whether a line is a section header in a chord sheet (`Verse 1:` or `[Chorus]`). */
+const isCrdSectionLine = (trimmed: string): string | undefined => {
+  if (!trimmed) return undefined;
+  const isBracketed = /^\[[^\]]+\]$/.test(trimmed);
+  const isColon = trimmed.endsWith(':');
+  if (!isBracketed && !isColon) return undefined;
+  return crdSectionOf(trimmed);
 };
 
 /** Whether a word could be a chord. */
@@ -70,11 +84,16 @@ const isChordLine = (line: string): boolean => {
   const trimmed = line.trim();
   if (!trimmed) return false;
 
-  const words = trimmed.split(/\s+/);
+  const words = trimmed
+    .split(/[\s|]+/)
+    .map((word) => word.trim())
+    .filter(Boolean);
+  if (words.length === 0) return false;
   if (!words.every(isChordName)) return false;
 
-  // A single letter is a chord, but it is far more often a word.
-  if (words.length === 1 && words[0].length === 1) return false;
+  // A bare "A" at the start of a line is far more often the English word than
+  // an A major chord, unless it is indented to align over lyrics.
+  if (words.length === 1 && words[0] === 'A' && !/^\s{2,}/.test(line)) return false;
 
   return true;
 };
@@ -139,17 +158,50 @@ const mergeCrdLines = (chordLine: string, lyricLine: string): string => {
   return parts.join('');
 };
 
+/** Wrap a standalone chord progression line (e.g. an Intro) in ChordPro brackets. */
+const formatStandaloneChordLine = (chordLine: string): string => {
+  const words = chordLine
+    .trim()
+    .split(/[\s|]+/)
+    .map((word) => word.trim())
+    .filter((word) => word && isChordName(word));
+  return words.map((chord) => `[${chord}]`).join(' ');
+};
+
+/** Parse common top-of-chart metadata lines (`Title:`, `Artist:`, `Key:`, `Capo:`, `Tempo:`). */
+const parseHeaderMetadataLine = (trimmed: string): string | null => {
+  const titleMatch = trimmed.match(/^title\s*:\s*(.+)$/i);
+  if (titleMatch) return `{title: ${titleMatch[1].trim()}}`;
+
+  const artistMatch = trimmed.match(/^(?:artist|by)\s*:\s*(.+)$/i);
+  if (artistMatch) return `{artist: ${artistMatch[1].trim()}}`;
+
+  const keyMatch = trimmed.match(/^key\s*:\s*([A-G][#b]?(?:m|min|maj|major|minor)?)\b/i);
+  if (keyMatch) return `{key: ${keyMatch[1].trim()}}`;
+
+  const capoMatch = trimmed.match(/^capo\s*(?::|\bon\b)?\s*(\d+)/i);
+  if (capoMatch) return `{capo: ${capoMatch[1]}}`;
+
+  const tempoMatch = trimmed.match(/^(?:tempo|bpm)\s*:\s*(\d+)/i);
+  if (tempoMatch) return `{tempo: ${tempoMatch[1]}}`;
+
+  return null;
+};
+
 /**
- * Turn a legacy ChordPro file into ChordPro.
+ * Turn a legacy ChordPro file or chords-over-lyrics chart into ChordPro.
  *
  * The old format has no directives for its sections: they are plain lines
- * that end in a colon. The chords are on a line of their own, above the
- * words, and they line up with the words by their place in the line.
+ * that end in a colon (or sit in square brackets like `[Chorus]`). The chords
+ * are on a line of their own, above the words, and they line up with the words
+ * by their place in the line.
  */
 export const convertCrdToChordPro = (content: string, filename = ''): string => {
-  const lines = content.split('\n');
+  const lines = content.replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
   let index = 0;
+  let inHeader = true;
+  let hasTitle = /\{title:/i.test(content);
 
   while (index < lines.length) {
     const line = lines[index];
@@ -157,24 +209,80 @@ export const convertCrdToChordPro = (content: string, filename = ''): string => 
 
     // A directive is already ChordPro.
     if (/^\{[^{}]*\}$/.test(trimmed)) {
+      if (/^\{title:/i.test(trimmed)) hasTitle = true;
       out.push(trimmed);
       index += 1;
       continue;
     }
 
-    // A section: a plain line that ends in a colon.
-    const section = crdSectionOf(trimmed.replace(/:\s*$/, ''));
-    if (section && trimmed.endsWith(':')) {
+    if (!trimmed) {
+      out.push(line);
+      index += 1;
+      continue;
+    }
+
+    // Header metadata lines before the body begins.
+    if (inHeader) {
+      const metadataDirective = parseHeaderMetadataLine(trimmed);
+      if (metadataDirective) {
+        if (metadataDirective.startsWith('{title:')) hasTitle = true;
+        out.push(metadataDirective);
+        index += 1;
+        continue;
+      }
+
+      // If no title yet and the first plain line is followed by metadata, a
+      // section header, or a blank line, treat it as the song title (optionally
+      // `Title - Artist`).
+      if (!hasTitle && !isChordLine(line) && !isCrdSectionLine(trimmed)) {
+        const nextLine = index + 1 < lines.length ? lines[index + 1].trim() : '';
+        const followedByBreakOrHeader =
+          nextLine === '' ||
+          parseHeaderMetadataLine(nextLine) !== null ||
+          isCrdSectionLine(nextLine) !== undefined;
+        if (followedByBreakOrHeader && index + 1 < lines.length) {
+          const splitMatch = trimmed.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+          if (splitMatch) {
+            out.push(`{title: ${splitMatch[1].trim()}}`);
+            out.push(`{artist: ${splitMatch[2].trim()}}`);
+          } else {
+            out.push(`{title: ${trimmed}}`);
+          }
+          hasTitle = true;
+          index += 1;
+          continue;
+        }
+      }
+    }
+
+    // A section: `Verse 1:` or `[Verse 1]`.
+    const section = isCrdSectionLine(trimmed);
+    if (section) {
+      inHeader = false;
       out.push(`{start_of_${section}}`);
       index += 1;
       continue;
     }
 
-    // A line of chords, with the words under it.
+    inHeader = false;
+
+    // A line of chords, with the words under it (or standalone instrumental bar).
     const next = index + 1 < lines.length ? lines[index + 1] : undefined;
-    if (next !== undefined && next.trim() && isChordLine(line) && !isChordLine(next)) {
-      out.push(mergeCrdLines(line, next));
-      index += 2;
+    if (isChordLine(line)) {
+      if (
+        next !== undefined &&
+        next.trim() &&
+        !isChordLine(next) &&
+        !isCrdSectionLine(next.trim()) &&
+        !/^\{[^{}]*\}$/.test(next.trim())
+      ) {
+        out.push(mergeCrdLines(line, next));
+        index += 2;
+        continue;
+      }
+
+      out.push(formatStandaloneChordLine(line));
+      index += 1;
       continue;
     }
 
@@ -192,6 +300,81 @@ export const convertCrdToChordPro = (content: string, filename = ''): string => 
   return text;
 };
 
+export type DetectedPasteFormat = 'chordpro' | 'chords-over-lyrics' | 'onsong' | 'plaintext';
+
+export interface SmartPasteResult {
+  content: string;
+  detectedFormat: DetectedPasteFormat;
+}
+
+const CHORDPRO_DIRECTIVE_PATTERN =
+  /^\s*\{(?:title|t|subtitle|st|artist|a|key|capo|tempo|duration|copyright|start_of_\w+|end_of_\w+|soc|eoc|sov|eov|sob|eob|comment|c|gc|define|tags)\b[^}]*\}\s*$/im;
+
+const ONSONG_HEADER_PATTERN = /^\s*(?:Title|Artist|Key|Capo|CCLI|Original Key)\s*:/im;
+
+const hasInlineChords = (text: string): boolean => {
+  const bracketPattern = /\[([^\]]+)\]/g;
+  let match: RegExpExecArray | null;
+  while ((match = bracketPattern.exec(text)) !== null) {
+    if (isChordName(match[1].trim())) return true;
+  }
+  return false;
+};
+
+const looksLikeChordsOverLyrics = (text: string): boolean => {
+  const lines = text.split('\n');
+  let chordPairs = 0;
+  let chordLines = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    if (!isChordLine(lines[i])) continue;
+    chordLines += 1;
+    const next = i + 1 < lines.length ? lines[i + 1] : '';
+    if (next.trim() && !isChordLine(next) && !isCrdSectionLine(next.trim())) {
+      chordPairs += 1;
+    }
+  }
+
+  return chordPairs >= 1 || chordLines >= 2;
+};
+
+/**
+ * Inspect pasted or plain-text song content and convert it to ChordPro when
+ * it is written as chords-over-lyrics or OnSong.
+ */
+export const detectAndConvertPastedSong = (raw: string, filename = ''): SmartPasteResult => {
+  const text = raw.replace(/\r\n?/g, '\n');
+
+  if (!text.trim()) {
+    return { content: text, detectedFormat: 'plaintext' };
+  }
+
+  if (CHORDPRO_DIRECTIVE_PATTERN.test(text)) {
+    return { content: text, detectedFormat: 'chordpro' };
+  }
+
+  const inlineChords = hasInlineChords(text);
+  if (inlineChords && ONSONG_HEADER_PATTERN.test(text)) {
+    return {
+      content: convertOnSongToChordPro(text, filename),
+      detectedFormat: 'onsong',
+    };
+  }
+
+  if (inlineChords) {
+    return { content: text, detectedFormat: 'chordpro' };
+  }
+
+  if (looksLikeChordsOverLyrics(text)) {
+    return {
+      content: convertCrdToChordPro(text, filename),
+      detectedFormat: 'chords-over-lyrics',
+    };
+  }
+
+  return { content: text, detectedFormat: 'plaintext' };
+};
+
 /**
  * Read a file of any of the supported formats as ChordPro.
  */
@@ -205,6 +388,10 @@ export const readSongFile = async (file: File): Promise<string> => {
 
   if (lower.endsWith('.crd')) {
     return convertCrdToChordPro(text, file.name);
+  }
+
+  if (lower.endsWith('.txt')) {
+    return detectAndConvertPastedSong(text, file.name).content;
   }
 
   return text;

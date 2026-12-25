@@ -149,4 +149,34 @@ describe('SongImporter', () => {
 
     vi.unstubAllEnvs();
   });
+
+  it('auto-converts pasted chords-over-lyrics charts to ChordPro', async () => {
+    const { onImport } = renderImporter();
+    const chart = [
+      'Amazing Grace - Traditional',
+      'Key: G',
+      '',
+      '[Verse 1]',
+      'G             C',
+      'Amazing grace how sweet',
+    ].join('\n');
+
+    const textarea = screen.getByPlaceholderText(/paste chordpro text here/i);
+    fireEvent.change(textarea, { target: { value: chart } });
+
+    expect(screen.getByText(/chords-over-lyrics detected/i)).toBeInTheDocument();
+    expect(screen.getByText('Amazing Grace')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^import/i }));
+    await waitFor(() => expect(screen.getByText('Legal Notice')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /import anyway/i }));
+
+    await waitFor(() => expect(onImport).toHaveBeenCalledTimes(1));
+    const song = onImport.mock.calls[0][0];
+    expect(song.title).toBe('Amazing Grace');
+    expect(song.artist).toBe('Traditional');
+    expect(song.key).toBe('G');
+    expect(song.format).toBe('chordpro');
+    expect(song.content).toContain('[G]Amazing');
+  });
 });

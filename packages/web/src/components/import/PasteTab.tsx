@@ -1,42 +1,56 @@
-import React, { useState, useEffect } from 'react';
-import { Box, TextField, Typography, Stack, Divider, Button, Paper } from '@mui/material';
+import React, { useState, useMemo } from 'react';
+import {
+  Alert,
+  Box,
+  TextField,
+  Typography,
+  Stack,
+  Divider,
+  Button,
+  Paper,
+  FormControlLabel,
+  Switch,
+} from '@mui/material';
 import CloudUploadIcon from '@mui/icons-material/CloudUpload';
 import { extractMetadata, splitChordProSongs } from '../../lib/chordPro';
-import { readSongFile, titleFromFileName } from '../../lib/importFormats';
+import {
+  detectAndConvertPastedSong,
+  readSongFile,
+  titleFromFileName,
+} from '../../lib/importFormats';
 
 interface PasteTabProps {
   onImport: (content: string) => void;
   onCancel: () => void;
 }
 
+const formatLabelFor = (format: string): string | null => {
+  if (format === 'chords-over-lyrics') return 'Chords-over-lyrics detected';
+  if (format === 'onsong') return 'OnSong format detected';
+  return null;
+};
+
 export const PasteTab: React.FC<PasteTabProps> = ({ onImport, onCancel }) => {
   const [content, setContent] = useState('');
-  const [preview, setPreview] = useState<{
-    title: string;
-    artist: string;
-    key?: string;
-    capo?: number;
-    titles: string[];
-  } | null>(null);
+  const [autoConvert, setAutoConvert] = useState(true);
   const [isDragging, setIsDragging] = useState(false);
 
-  useEffect(() => {
-    const updatePreview = () => {
-      if (!content.trim()) {
-        setPreview(null);
-        return;
-      }
-      const metadata = extractMetadata(content);
-      // A file can hold more than one song, and the preview says so.
-      const titles = splitChordProSongs(content).map((part) => extractMetadata(part).title);
-      setPreview({ ...metadata, titles });
-    };
-    updatePreview();
-  }, [content]);
+  const detected = useMemo(() => detectAndConvertPastedSong(content), [content]);
+
+  const formatLabel = formatLabelFor(detected.detectedFormat);
+  const effectiveContent = formatLabel && autoConvert ? detected.content : content;
+
+  const preview = useMemo(() => {
+    if (!effectiveContent.trim()) return null;
+    const metadata = extractMetadata(effectiveContent);
+    // A file can hold more than one song, and the preview says so.
+    const titles = splitChordProSongs(effectiveContent).map((part) => extractMetadata(part).title);
+    return { ...metadata, titles };
+  }, [effectiveContent]);
 
   const handleImport = () => {
-    if (!content.trim()) return;
-    onImport(content);
+    if (!effectiveContent.trim()) return;
+    onImport(effectiveContent);
   };
 
   return (
@@ -79,7 +93,7 @@ export const PasteTab: React.FC<PasteTabProps> = ({ onImport, onCancel }) => {
         <TextField
           multiline
           fullWidth
-          placeholder="Paste ChordPro text here... OR Drop a file!"
+          placeholder="Paste ChordPro text here (or chords-over-lyrics / OnSong)... OR Drop a file!"
           value={content}
           onChange={(e) => setContent(e.target.value)}
           sx={{
@@ -130,6 +144,37 @@ export const PasteTab: React.FC<PasteTabProps> = ({ onImport, onCancel }) => {
           Preview
         </Typography>
         <Divider sx={{ mb: 2 }} />
+
+        {formatLabel && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            <Typography variant="body2" fontWeight="bold">
+              {formatLabel}
+            </Typography>
+            <FormControlLabel
+              control={
+                <Switch
+                  size="small"
+                  checked={autoConvert}
+                  onChange={(e) => setAutoConvert(e.target.checked)}
+                />
+              }
+              label={<Typography variant="caption">Convert to ChordPro</Typography>}
+              sx={{ mt: 0.5, ml: 0 }}
+            />
+            {autoConvert && (
+              <Box sx={{ mt: 0.5 }}>
+                <Button
+                  size="small"
+                  variant="text"
+                  sx={{ px: 0, minWidth: 0, textTransform: 'none' }}
+                  onClick={() => setContent(detected.content)}
+                >
+                  Apply to editor to review
+                </Button>
+              </Box>
+            )}
+          </Alert>
+        )}
 
         {preview ? (
           <Stack spacing={2}>
@@ -184,7 +229,7 @@ export const PasteTab: React.FC<PasteTabProps> = ({ onImport, onCancel }) => {
 
         <Box sx={{ mt: 4, display: 'flex', gap: 2, justifyContent: 'flex-end' }}>
           <Button onClick={onCancel}>Cancel</Button>
-          <Button variant="contained" onClick={handleImport} disabled={!content.trim()}>
+          <Button variant="contained" onClick={handleImport} disabled={!effectiveContent.trim()}>
             {preview && preview.titles.length > 1
               ? `Import ${preview.titles.length} songs`
               : 'Import Song'}
