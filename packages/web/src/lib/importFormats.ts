@@ -19,6 +19,7 @@ export const SUPPORTED_EXTENSIONS = [
   '.onsong',
   '.onsongpro',
   '.crd',
+  '.pdf',
 ] as const;
 
 /** Whether a file name is one the app can read. */
@@ -379,8 +380,21 @@ export const detectAndConvertPastedSong = (raw: string, filename = ''): SmartPas
  * Read a file of any of the supported formats as ChordPro.
  */
 export const readSongFile = async (file: File): Promise<string> => {
-  const text = await file.text();
   const lower = file.name.toLowerCase();
+
+  if (lower.endsWith('.pdf')) {
+    const { extractSongsFromPdfPages, readPdfSongbook } = await import('./pdfImport');
+    const result = await readPdfSongbook(file);
+    if (result.isScanned) {
+      throw new Error(
+        'This PDF appears to contain scanned images without selectable text. Chorde can only extract text-based PDFs offline.'
+      );
+    }
+    const songs = extractSongsFromPdfPages(result.pages, file.name, 'auto');
+    return songs.map((song) => song.chordPro).join('\n\n');
+  }
+
+  const text = await file.text();
 
   if (lower.endsWith('.onsong') || lower.endsWith('.onsongpro')) {
     return convertOnSongToChordPro(text, file.name);

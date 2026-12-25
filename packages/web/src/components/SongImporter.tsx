@@ -10,6 +10,7 @@ import { Container, Typography, Box, IconButton, Tabs, Tab, Snackbar, Alert } fr
 import CloseIcon from '@mui/icons-material/Close';
 import { LegalNoticeModal } from './import/LegalNoticeModal';
 import { PasteTab } from './import/PasteTab';
+import { PdfTab } from './import/PdfTab';
 import { SearchTab } from './import/SearchTab';
 import { FolderTab } from './import/FolderTab';
 
@@ -223,6 +224,7 @@ export const SongImporter: React.FC<SongImporterProps> = ({ onImport, onCancel }
 
   const tabs = [
     { key: 'paste', label: 'Paste / Drop' },
+    { key: 'pdf', label: 'From PDF' },
     ...(onlineSearchEnabled ? [{ key: 'search', label: 'Search Online' }] : []),
     { key: 'folder', label: 'From Folder' },
   ];
@@ -265,6 +267,7 @@ export const SongImporter: React.FC<SongImporterProps> = ({ onImport, onCancel }
         {activeTabKey === 'paste' && (
           <PasteTab onImport={handleImportFromContent} onCancel={onCancel} />
         )}
+        {activeTabKey === 'pdf' && <PdfTab onImport={handleBatchImport} onCancel={onCancel} />}
         {activeTabKey === 'search' && (
           <SearchTab onImport={handleImportFromContent} onCancel={onCancel} />
         )}

@@ -34,6 +34,7 @@ export const PasteTab: React.FC<PasteTabProps> = ({ onImport, onCancel }) => {
   const [content, setContent] = useState('');
   const [autoConvert, setAutoConvert] = useState(true);
   const [isDragging, setIsDragging] = useState(false);
+  const [dropError, setDropError] = useState<string | null>(null);
 
   const detected = useMemo(() => detectAndConvertPastedSong(content), [content]);
 
@@ -80,13 +81,18 @@ export const PasteTab: React.FC<PasteTabProps> = ({ onImport, onCancel }) => {
 
           const file = e.dataTransfer.files[0];
           if (file) {
-            let text = await readSongFile(file);
-            const metadata = extractMetadata(text);
-            if (!metadata.title || metadata.title === 'Untitled Song') {
-              const filenameTitle = titleFromFileName(file.name);
-              text = `{title: ${filenameTitle}}\n` + text;
+            setDropError(null);
+            try {
+              let text = await readSongFile(file);
+              const metadata = extractMetadata(text);
+              if (!metadata.title || metadata.title === 'Untitled Song') {
+                const filenameTitle = titleFromFileName(file.name);
+                text = `{title: ${filenameTitle}}\n` + text;
+              }
+              setContent(text);
+            } catch (err) {
+              setDropError(err instanceof Error ? err.message : 'Could not read dropped file.');
             }
-            setContent(text);
           }
         }}
       >
@@ -144,6 +150,12 @@ export const PasteTab: React.FC<PasteTabProps> = ({ onImport, onCancel }) => {
           Preview
         </Typography>
         <Divider sx={{ mb: 2 }} />
+
+        {dropError && (
+          <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setDropError(null)}>
+            {dropError}
+          </Alert>
+        )}
 
         {formatLabel && (
           <Alert severity="info" sx={{ mb: 2 }}>

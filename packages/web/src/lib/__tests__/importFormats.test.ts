@@ -18,7 +18,8 @@ describe('the files the app can read', () => {
     expect(isSupportedFileName('song.crd')).toBe(true);
     expect(isSupportedFileName('song.chordpro')).toBe(true);
     expect(isSupportedFileName('song.txt')).toBe(true);
-    expect(isSupportedFileName('song.pdf')).toBe(false);
+    expect(isSupportedFileName('song.pdf')).toBe(true);
+    expect(isSupportedFileName('song.docx')).toBe(false);
     expect(isSupportedFileName('song')).toBe(false);
   });
 

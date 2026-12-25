@@ -134,6 +134,7 @@ describe('SongImporter', () => {
     renderImporter();
 
     expect(screen.getByRole('tab', { name: /paste \/ drop/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /from pdf/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /from folder/i })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: /search online/i })).not.toBeInTheDocument();
 
