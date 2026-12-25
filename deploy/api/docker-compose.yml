@@ -1,0 +1,27 @@
+services:
+  chorde-api:
+    build:
+      context: ../..
+      dockerfile: deploy/api/Dockerfile
+    container_name: chorde_api
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      CORS_ORIGIN: "${CORS_ORIGIN:-https://shonegrad.github.io}"
+    networks:
+      - traefik
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=${EDGE_DOCKER_NETWORK:-o9k_default}"
+      - "traefik.http.routers.chorde-api.rule=Host(`${CHORDE_API_HOST:-chorde-api.vlah.me}`)"
+      - "traefik.http.routers.chorde-api.entrypoints=web,websecure"
+      - "traefik.http.routers.chorde-api.tls=true"
+      - "traefik.http.routers.chorde-api.tls.certresolver=mytlschallenge"
+      - "traefik.http.services.chorde-api.loadbalancer.server.port=3001"
+
+networks:
+  traefik:
+    external: true
+    name: ${EDGE_DOCKER_NETWORK:-o9k_default}

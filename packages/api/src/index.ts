@@ -16,7 +16,10 @@ const ALLOWED_ORIGINS = [
   'http://localhost:3002',
 ];
 
-const PRODUCTION_ORIGIN = process.env.CORS_ORIGIN || '';
+const PRODUCTION_ORIGINS = (process.env.CORS_ORIGIN || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 app.use('*', logger());
 app.use('/api/*', rateLimiter);
@@ -26,7 +29,7 @@ app.use(
     origin: (origin) => {
       if (!origin) return '';
       if (ALLOWED_ORIGINS.includes(origin)) return origin;
-      if (PRODUCTION_ORIGIN && origin === PRODUCTION_ORIGIN) return origin;
+      if (PRODUCTION_ORIGINS.includes(origin)) return origin;
       return '';
     },
     credentials: true,

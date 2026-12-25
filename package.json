@@ -27,6 +27,7 @@
     "test:watch": "npm run test --workspaces",
     "predeploy": "npm run build --workspace=@chorde/web",
     "deploy": "gh-pages -d packages/web/dist",
+    "deploy:api:vps": "./scripts/deploy_api_vps.sh",
     "format": "prettier --write \"packages/**/*.{ts,tsx,js,jsx,json,css,md}\"",
     "format:check": "prettier --check \"packages/**/*.{ts,tsx,js,jsx,json,css,md}\"",
     "prepare": "husky"

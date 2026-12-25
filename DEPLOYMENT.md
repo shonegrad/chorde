@@ -63,21 +63,37 @@ has to be running somewhere and the web build has to be told where it is.
 
 The API needs two settings:
 
-| Variable      | Purpose                                                       |
-| ------------- | ------------------------------------------------------------- |
-| `PORT`        | The port to listen on. Defaults to `3001`.                    |
-| `CORS_ORIGIN` | The origin of the web app, e.g. `https://shonegrad.github.io` |
+| Variable      | Purpose                                                                         |
+| ------------- | ------------------------------------------------------------------------------- |
+| `PORT`        | The port to listen on. Defaults to `3001`.                                      |
+| `CORS_ORIGIN` | Allowed frontend origin(s), comma-separated, e.g. `https://shonegrad.github.io` |
+
+### Hostinger VPS (Docker + Traefik)
+
+The repository includes `deploy/api/Dockerfile`, `deploy/api/docker-compose.yml`, and
+`scripts/deploy_api_vps.sh` configured for the Linux VPS running Traefik on `o9k_default`.
+
+1. Add a DNS `A` record for `chorde-api.vlah.me` pointing to the VPS IP (`72.60.114.65`).
+2. Deploy the API container to `/opt/chorde-api`:
+
+```bash
+npm run deploy:api:vps
+```
+
+Override defaults with `DEPLOY_SSH_TARGET`, `CHORDE_API_HOST`, or `CORS_ORIGIN` if needed.
+
+3. Build and deploy the web app pointing to the live API:
+
+```bash
+VITE_ENABLE_ONLINE_SEARCH=true VITE_API_URL=https://chorde-api.vlah.me npm run deploy
+```
+
+### Manual Node run
 
 ```bash
 cd packages/api
 PORT=3001 CORS_ORIGIN=https://your-web-host npm run build
 node dist/index.js
-```
-
-Then build the web app with the address of the API:
-
-```bash
-VITE_ENABLE_ONLINE_SEARCH=true VITE_API_URL=https://your-api-host npm run deploy
 ```
 
 If the API is served from the same origin as the web app, leave `VITE_API_URL` out and only set
